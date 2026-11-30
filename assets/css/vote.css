@@ -50,6 +50,8 @@ h1 mark{background:var(--lime);color:var(--ink);padding:0 .12em;border-radius:.1
 .big{font-size:15px;color:var(--mute)}
 .big b{color:var(--ink);font-size:28px;font-weight:800;margin-right:6px}
 .join{font-size:15px;color:var(--mute)}
+.join{display:flex;align-items:center;gap:16px}
+.join img{width:132px;height:132px;border-radius:10px;border:1px solid var(--line);background:#fff}
 .join b{color:var(--ink);font-weight:800;font-size:18px;word-break:break-all}
 .btn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:15px;padding:12px 20px;border-radius:99px;border:2px solid var(--ink);background:var(--card)}
 .btn:hover{background:var(--ink);color:#fff}
