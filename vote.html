@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vote: Best Presentation · PMF Factory</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/brand/cube-pinkpurple.png">
+<link rel="stylesheet" href="assets/css/vote.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a href="index.html"><img src="assets/brand/pmf-logo.svg" alt="PMF Factory"></a>
+    <span class="pill"><span class="dot" id="dot"></span><span id="status">Connecting…</span></span>
+  </header>
+
+  <h1>Vote for the <mark>best</mark> presentation</h1>
+  <p class="lead">Tap the case you liked most. You have one vote, and you can change it until voting closes.</p>
+
+  <div class="grid" id="grid" role="radiogroup" aria-label="Presentations"></div>
+  <p class="msg" id="msg" aria-live="polite"></p>
+
+  <p class="foot">One vote per device. <a href="results.html">See live results</a></p>
+</div>
+<script src="assets/js/vote.js"></script>
+<script>
+(function () {
+  var V = window.PMFVote, me = V.voterId();
+  var grid = document.getElementById("grid"), msg = document.getElementById("msg");
+  var dot = document.getElementById("dot"), status = document.getElementById("status");
+  var mine = null, sending = false, sentAt = 0, btns = {};
+
+  V.CASES.forEach(function (c) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "case"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", "false");
+    var t = document.createElement("span"); t.className = "t"; t.textContent = c.time;
+    var n = document.createElement("span"); n.className = "n"; n.textContent = c.name;
+    var k = document.createElement("span"); k.className = "c"; k.setAttribute("aria-hidden", "true");
+    b.append(t, n, k);
+    b.addEventListener("click", function () { cast(c.id); });
+    grid.appendChild(b); btns[c.id] = b;
+  });
+
+  function paint() {
+    V.CASES.forEach(function (c) {
+      var on = mine === c.id, b = btns[c.id];
+      b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false");
+      b.querySelector(".c").textContent = on ? "✓" : "";
+      b.disabled = sending;
+    });
+  }
+  function say(html, err) { msg.className = "msg" + (err ? " err" : ""); msg.textContent = ""; if (html) msg.appendChild(html); }
+  function voted(id) {
+    var f = document.createDocumentFragment();
+    f.append("Your vote: ");
+    var s = document.createElement("strong"); s.textContent = V.VALID[id].name; f.append(s);
+    f.append(". Thanks! Tap another case to change it.");
+    return f;
+  }
+
+  function cast(id) {
+    if (sending || id === mine) return;
+    sending = true; var prev = mine; mine = id; paint();
+    say(document.createTextNode("Sending your vote…"));
+    V.publish("v|" + me + "|" + id).then(function () {
+      sending = false; sentAt = Date.now(); paint(); say(voted(id));
+    }).catch(function () {
+      sending = false; mine = prev; paint();
+      say(document.createTextNode("Your vote didn't go through. Check your connection and tap again."), true);
+    });
+  }
+
+  V.watch(function (state) {
+    if (sending || Date.now() - sentAt < 8000) return; // the relay needs a moment to show a fresh vote
+    var server = state.latest[me] || null;
+    if (server !== mine) {
+      mine = server; paint();
+      if (!mine) say(document.createTextNode(""));
+      else say(voted(mine));
+    }
+  }, function (s) {
+    dot.className = "dot" + (s === "live" ? " live" : s === "offline" ? " off" : "");
+    status.textContent = s === "live" ? "Voting open" : s === "offline" ? "Offline" : "Reconnecting…";
+  });
+  paint();
+})();
+</script>
+</body>
+</html>

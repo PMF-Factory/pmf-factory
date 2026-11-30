@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Results: Best Presentation · PMF Factory</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/brand/cube-pinkpurple.png">
+<link rel="stylesheet" href="assets/css/vote.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a href="index.html"><img src="assets/brand/pmf-logo.svg" alt="PMF Factory"></a>
+    <span class="pill"><span class="dot" id="dot"></span><span id="status">Connecting…</span></span>
+  </header>
+
+  <h1>Best presentation: <mark>live results</mark></h1>
+  <div class="stats" style="margin-top:22px">
+    <p class="big"><b id="total">0</b>votes</p>
+    <p class="join">Vote at <b id="url"></b></p>
+  </div>
+
+  <div class="bars" id="bars" aria-live="polite"></div>
+
+  <div class="actions">
+    <button class="btn danger" id="clear" type="button">Clear all votes</button>
+    <a class="btn" href="vote.html">Open voting page</a>
+  </div>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
+  <div class="box">
+    <h2 id="mt">Clear all votes?</h2>
+    <p>Every vote is removed and the count starts again at zero. This can't be undone.</p>
+    <div class="actions">
+      <button class="btn" id="cancel" type="button">Cancel</button>
+      <button class="btn solid danger" id="confirm" type="button">Clear votes</button>
+    </div>
+  </div>
+</div>
+
+<script src="assets/js/vote.js"></script>
+<script>
+(function () {
+  var V = window.PMFVote;
+  var bars = document.getElementById("bars"), total = document.getElementById("total");
+  var dot = document.getElementById("dot"), status = document.getElementById("status");
+  document.getElementById("url").textContent = location.host + location.pathname.replace(/results\.html$/, "vote.html");
+
+  var rows = {};
+  V.CASES.forEach(function (c) {
+    var r = document.createElement("div"); r.className = "bar";
+    r.innerHTML = '<span class="r"></span><span class="n"></span><div class="track"><div class="fill"></div></div><span class="v"></span>';
+    var n = r.querySelector(".n"); n.textContent = c.name;
+    var s = document.createElement("small"); s.textContent = c.time; n.appendChild(s);
+    rows[c.id] = r; bars.appendChild(r);
+  });
+
+  var refresh = V.watch(function (st) {
+    total.textContent = st.total;
+    var max = 0; V.CASES.forEach(function (c) { max = Math.max(max, st.counts[c.id]); });
+    var order = V.CASES.slice().sort(function (a, b) {
+      return st.counts[b.id] - st.counts[a.id] || V.CASES.indexOf(a) - V.CASES.indexOf(b);
+    });
+    var rank = 0, prev = -1;
+    order.forEach(function (c, i) {
+      var n = st.counts[c.id], r = rows[c.id];
+      if (n !== prev) { rank = i + 1; prev = n; }
+      r.querySelector(".r").textContent = rank;
+      r.querySelector(".fill").style.width = (max ? (n / max) * 100 : 0) + "%";
+      var v = r.querySelector(".v"); v.textContent = n;
+      var p = document.createElement("small"); p.textContent = st.total ? Math.round(n / st.total * 100) + "%" : "0%"; v.appendChild(p);
+      r.classList.toggle("lead1", n > 0 && n === max);
+      bars.appendChild(r);
+    });
+  }, function (s) {
+    dot.className = "dot" + (s === "live" ? " live" : s === "offline" ? " off" : "");
+    status.textContent = s === "live" ? "Live" : s === "offline" ? "Offline" : "Reconnecting…";
+  });
+
+  var modal = document.getElementById("modal"), clearBtn = document.getElementById("clear"), confirmBtn = document.getElementById("confirm");
+  function open() { document.getElementById("mt").textContent = "Clear all votes?"; modal.classList.add("open"); document.getElementById("cancel").focus(); }
+  function close() { modal.classList.remove("open"); clearBtn.focus(); }
+  clearBtn.addEventListener("click", open);
+  document.getElementById("cancel").addEventListener("click", close);
+  modal.addEventListener("click", function (e) { if (e.target === modal) close(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal.classList.contains("open")) close(); });
+  confirmBtn.addEventListener("click", function () {
+    confirmBtn.disabled = true; confirmBtn.textContent = "Clearing…";
+    V.publish("reset").then(function () { setTimeout(refresh, 1500); close(); })
+      .catch(function () { alertBox(); })
+      .then(function () { confirmBtn.disabled = false; confirmBtn.textContent = "Clear votes"; });
+  });
+  function alertBox() { document.getElementById("mt").textContent = "Couldn't clear. Check the connection and try again."; }
+})();
+</script>
+</body>
+</html>
