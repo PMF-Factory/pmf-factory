@@ -1,7 +1,8 @@
 /* PMF Factory — Best Presentation vote.
    Votes are stored as messages on a private ntfy.sh topic (no login, no backend).
    Each device gets a random voter id; only its latest vote counts.
-   A "reset" message clears everything that came before it. Messages expire after ~12 h. */
+   A "reset" message clears everything that came before it.
+   A "lock" message freezes the result: votes after it are ignored until an "unlock". Messages expire after ~12 h. */
 (function () {
   "use strict";
   var TOPIC = "pmf-vote-cd90c43851d5b75d";
@@ -63,15 +64,19 @@
     msgs = msgs.slice().sort(function (a, b) { return a.time - b.time; });
     var lastReset = -1;
     msgs.forEach(function (m, i) { if (m.message === "reset") lastReset = i; });
-    var latest = {};
+    var latest = {}, locked = false;
     msgs.slice(lastReset + 1).forEach(function (m) {
-      var p = String(m.message || "").split("|");
+      var t = String(m.message || "");
+      if (t === "lock") { locked = true; return; }
+      if (t === "unlock") { locked = false; return; }
+      if (locked) return; // votes sent while results are locked never count
+      var p = t.split("|");
       if (p.length === 3 && p[0] === "v" && /^[0-9a-f]{16}$/.test(p[1]) && VALID[p[2]]) latest[p[1]] = p[2];
     });
     var counts = {}; CASES.forEach(function (c) { counts[c.id] = 0; });
     var total = 0;
     Object.keys(latest).forEach(function (v) { counts[latest[v]]++; total++; });
-    return { counts: counts, total: total, latest: latest, resetId: lastReset >= 0 ? msgs[lastReset].id : "none" };
+    return { counts: counts, total: total, latest: latest, locked: locked, resetId: lastReset >= 0 ? msgs[lastReset].id : "none" };
   }
 
   /* Live updates: one streaming connection, plus a full re-read on every event. */

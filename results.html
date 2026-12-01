@@ -15,15 +15,18 @@
     <span class="pill"><span class="dot" id="dot"></span><span id="status">Connecting…</span></span>
   </header>
 
-  <h1>Best presentation: <mark>live results</mark></h1>
+  <h1 id="title">Best presentation: <mark>live results</mark></h1>
   <div class="stats" style="margin-top:22px">
     <p class="big"><b id="total">0</b>votes</p>
-    <p class="join">Vote at <b id="url"></b></p>
+    <p class="join" id="join">Vote at <b id="url"></b></p>
   </div>
 
   <div class="bars" id="bars" aria-live="polite"></div>
 
   <div class="actions">
+    <button class="btn solid" id="lock" type="button">Lock results</button>
+    <button class="btn lime" id="reveal" type="button" hidden>Reveal results</button>
+    <button class="btn" id="unlock" type="button" hidden>Unlock voting</button>
     <button class="btn danger" id="clear" type="button">Clear all votes</button>
     <a class="btn" href="vote.html">Open voting page</a>
   </div>
@@ -31,22 +34,37 @@
 
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
   <div class="box">
-    <h2 id="mt">Clear all votes?</h2>
-    <p>Every vote is removed and the count starts again at zero. This can't be undone.</p>
+    <h2 id="mt"></h2>
+    <p id="mp"></p>
     <div class="actions">
       <button class="btn" id="cancel" type="button">Cancel</button>
-      <button class="btn solid danger" id="confirm" type="button">Clear votes</button>
+      <button class="btn solid" id="confirm" type="button"></button>
     </div>
   </div>
 </div>
+
+<div class="count" id="count" aria-live="assertive"><span id="countN"></span></div>
 
 <script src="assets/js/vote.js"></script>
 <script>
 (function () {
   var V = window.PMFVote;
+  var COUNTDOWN = 5;     // seconds before the reveal starts
+  var STEP = 1800;       // ms between places
+  var SUSPENSE = 3000;   // ms of "and the winner is…" before first place
+
   var bars = document.getElementById("bars"), total = document.getElementById("total");
   var dot = document.getElementById("dot"), status = document.getElementById("status");
+  var title = document.getElementById("title"), join = document.getElementById("join");
+  var lockBtn = document.getElementById("lock"), unlockBtn = document.getElementById("unlock");
+  var revealBtn = document.getElementById("reveal"), clearBtn = document.getElementById("clear");
+  var count = document.getElementById("count"), countN = document.getElementById("countN");
   document.getElementById("url").textContent = location.host + location.pathname.replace(/results\.html$/, "vote.html");
+
+  var state = null, net = "", locked = false;
+  var phase = "live";    // live | hidden (locked, not revealed) | revealing | done
+  var shown = {};        // case ids revealed so far
+  var groups = [];       // places, first place first: [[case, …], …]
 
   var rows = {};
   V.CASES.forEach(function (c) {
@@ -57,42 +75,125 @@
     rows[c.id] = r; bars.appendChild(r);
   });
 
-  var refresh = V.watch(function (st) {
-    total.textContent = st.total;
-    var max = 0; V.CASES.forEach(function (c) { max = Math.max(max, st.counts[c.id]); });
+  function setTitle(text, mark) {
+    title.textContent = text;
+    if (mark) { var m = document.createElement("mark"); m.textContent = mark; title.appendChild(m); }
+  }
+
+  function render() {
+    if (!state) return;
+    total.textContent = state.total;
+    var max = 0; V.CASES.forEach(function (c) { max = Math.max(max, state.counts[c.id]); });
     var order = V.CASES.slice().sort(function (a, b) {
-      return st.counts[b.id] - st.counts[a.id] || V.CASES.indexOf(a) - V.CASES.indexOf(b);
+      return state.counts[b.id] - state.counts[a.id] || V.CASES.indexOf(a) - V.CASES.indexOf(b);
     });
-    var rank = 0, prev = -1;
+    var rank = 0, prev = -1; groups = [];
     order.forEach(function (c, i) {
-      var n = st.counts[c.id], r = rows[c.id];
-      if (n !== prev) { rank = i + 1; prev = n; }
+      var n = state.counts[c.id], r = rows[c.id], vis = phase === "live" || !!shown[c.id];
+      if (n !== prev) { rank = i + 1; prev = n; groups.push([]); }
+      groups[groups.length - 1].push(c);
       r.querySelector(".r").textContent = rank;
-      r.querySelector(".fill").style.width = (max ? (n / max) * 100 : 0) + "%";
+      r.querySelector(".fill").style.width = vis && max ? (n / max) * 100 + "%" : "0";
       var v = r.querySelector(".v"); v.textContent = n;
-      var p = document.createElement("small"); p.textContent = st.total ? Math.round(n / st.total * 100) + "%" : "0%"; v.appendChild(p);
-      r.classList.toggle("lead1", n > 0 && n === max);
+      var p = document.createElement("small"); p.textContent = state.total ? Math.round(n / state.total * 100) + "%" : "0%"; v.appendChild(p);
+      r.classList.toggle("pending", !vis);
+      r.classList.toggle("lead1", vis && n > 0 && n === max && (phase === "live" || phase === "done"));
       bars.appendChild(r);
     });
-  }, function (s) {
-    dot.className = "dot" + (s === "live" ? " live" : s === "offline" ? " off" : "");
-    status.textContent = s === "live" ? "Live" : s === "offline" ? "Offline" : "Reconnecting…";
-  });
+  }
 
-  var modal = document.getElementById("modal"), clearBtn = document.getElementById("clear"), confirmBtn = document.getElementById("confirm");
-  function open() { document.getElementById("mt").textContent = "Clear all votes?"; modal.classList.add("open"); document.getElementById("cancel").focus(); }
-  function close() { modal.classList.remove("open"); clearBtn.focus(); }
-  clearBtn.addEventListener("click", open);
+  function paintControls() {
+    lockBtn.hidden = locked;
+    unlockBtn.hidden = !locked;
+    revealBtn.hidden = !locked;
+    revealBtn.disabled = phase === "revealing";
+    unlockBtn.disabled = clearBtn.disabled = phase === "revealing";
+    revealBtn.textContent = phase === "done" ? "Replay reveal" : "Reveal results";
+    join.hidden = locked;
+    dot.className = "dot" + (net === "offline" ? " off" : locked ? " locked" : net === "live" ? " live" : "");
+    status.textContent = net === "offline" ? "Offline" : locked ? "Locked: voting closed" : net === "live" ? "Live" : "Reconnecting…";
+  }
+
+  function setLocked(on) {
+    if (on === locked) return;
+    locked = on; shown = {};
+    V.CASES.forEach(function (c) { rows[c.id].classList.remove("winner"); });
+    if (on) { phase = "hidden"; setTitle("Best presentation: ", "results locked"); }
+    else { phase = "live"; setTitle("Best presentation: ", "live results"); }
+  }
+
+  var refresh = V.watch(function (st) {
+    if (phase === "revealing") return; // a locked result can't change; keep the show steady
+    state = st; setLocked(!!st.locked); render(); paintControls();
+  }, function (s) { net = s; paintControls(); });
+
+  /* Countdown, then show places from last to first, winner last. */
+  function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+  function reveal() {
+    if (!locked || phase === "revealing" || !state) return;
+    V.CASES.forEach(function (c) { rows[c.id].classList.remove("winner"); });
+    phase = "revealing"; shown = {}; render(); paintControls();
+    setTitle("Best presentation: ", "the results");
+    countN.textContent = ""; count.classList.add("open");
+    var p = Promise.resolve();
+    for (var i = COUNTDOWN; i >= 1; i--) (function (n) {
+      p = p.then(function () {
+        countN.textContent = n; countN.classList.remove("tick"); void countN.offsetWidth; countN.classList.add("tick");
+        return wait(1000);
+      });
+    })(i);
+    p.then(function () { count.classList.remove("open"); return wait(500); })
+    .then(function () {
+      var q = Promise.resolve();
+      groups.slice(1).reverse().forEach(function (g) {
+        q = q.then(function () {
+          g.forEach(function (c) { shown[c.id] = true; }); render();
+          rows[g[0].id].scrollIntoView({ block: "nearest", behavior: "smooth" });
+          return wait(STEP);
+        });
+      });
+      return q;
+    }).then(function () {
+      setTitle((groups[0] || []).length > 1 ? "And the winners are…" : "And the winner is…");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return wait(SUSPENSE);
+    }).then(function () {
+      var win = groups[0] || [];
+      win.forEach(function (c) { shown[c.id] = true; rows[c.id].classList.add("winner"); });
+      phase = "done"; render(); paintControls();
+      setTitle(win.length > 1 ? "Winners: " : "Winner: ", win.map(function (c) { return c.name; }).join(" & "));
+    });
+  }
+  revealBtn.addEventListener("click", reveal);
+
+  /* One confirm dialog for lock, unlock and clear. */
+  var modal = document.getElementById("modal"), confirmBtn = document.getElementById("confirm");
+  var mt = document.getElementById("mt"), mp = document.getElementById("mp"), action = null, opener = null;
+  var ACTIONS = {
+    lock: { t: "Lock the results?", p: "Votes stop counting now and the voting page shows “Voting closed”. Then you can reveal the results.", b: "Lock results", busy: "Locking…", msg: "lock", danger: false },
+    unlock: { t: "Unlock voting?", p: "Voting opens again and new votes count. Votes sent while it was locked stay ignored.", b: "Unlock voting", busy: "Unlocking…", msg: "unlock", danger: false },
+    clear: { t: "Clear all votes?", p: "Every vote is removed, the lock is lifted, and the count starts again at zero. This can’t be undone.", b: "Clear votes", busy: "Clearing…", msg: "reset", danger: true }
+  };
+  function open(key, btn) {
+    action = ACTIONS[key]; opener = btn;
+    mt.textContent = action.t; mp.textContent = action.p; confirmBtn.textContent = action.b;
+    confirmBtn.classList.toggle("danger", action.danger);
+    modal.classList.add("open"); document.getElementById("cancel").focus();
+  }
+  function close() { modal.classList.remove("open"); if (opener && !opener.hidden) opener.focus(); }
+  lockBtn.addEventListener("click", function () { open("lock", lockBtn); });
+  unlockBtn.addEventListener("click", function () { open("unlock", unlockBtn); });
+  clearBtn.addEventListener("click", function () { open("clear", clearBtn); });
   document.getElementById("cancel").addEventListener("click", close);
   modal.addEventListener("click", function (e) { if (e.target === modal) close(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal.classList.contains("open")) close(); });
   confirmBtn.addEventListener("click", function () {
-    confirmBtn.disabled = true; confirmBtn.textContent = "Clearing…";
-    V.publish("reset").then(function () { setTimeout(refresh, 1500); close(); })
-      .catch(function () { alertBox(); })
-      .then(function () { confirmBtn.disabled = false; confirmBtn.textContent = "Clear votes"; });
+    var a = action;
+    confirmBtn.disabled = true; confirmBtn.textContent = a.busy;
+    V.publish(a.msg).then(function () { setTimeout(refresh, 1500); close(); })
+      .catch(function () { mt.textContent = "That didn’t go through. Check the connection and try again."; })
+      .then(function () { confirmBtn.disabled = false; confirmBtn.textContent = a.b; });
   });
-  function alertBox() { document.getElementById("mt").textContent = "Couldn't clear. Check the connection and try again."; }
 })();
 </script>
 </body>

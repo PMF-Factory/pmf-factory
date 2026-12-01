@@ -29,7 +29,7 @@
   var V = window.PMFVote, me = V.voterId();
   var grid = document.getElementById("grid"), msg = document.getElementById("msg");
   var dot = document.getElementById("dot"), status = document.getElementById("status");
-  var mine = null, sending = false, sentAt = 0, btns = {};
+  var mine = null, sending = false, sentAt = 0, btns = {}, closed = false, net = "";
 
   V.CASES.forEach(function (c) {
     var b = document.createElement("button");
@@ -47,8 +47,18 @@
       var on = mine === c.id, b = btns[c.id];
       b.classList.toggle("on", on); b.setAttribute("aria-checked", on ? "true" : "false");
       b.querySelector(".c").textContent = on ? "✓" : "";
-      b.disabled = sending;
+      b.disabled = sending || closed;
     });
+  }
+  function showStatus() {
+    dot.className = "dot" + (net === "offline" ? " off" : closed ? "" : net === "live" ? " live" : "");
+    status.textContent = net === "offline" ? "Offline" : closed ? "Voting closed" : net === "live" ? "Voting open" : "Reconnecting…";
+  }
+  function closedNote() {
+    var f = document.createDocumentFragment();
+    f.append("Voting is closed.");
+    if (mine) { f.append(" Your vote: "); var s = document.createElement("strong"); s.textContent = V.VALID[mine].name; f.append(s); f.append("."); }
+    return f;
   }
   function say(html, err) { msg.className = "msg" + (err ? " err" : ""); msg.textContent = ""; if (html) msg.appendChild(html); }
   function voted(id) {
@@ -60,7 +70,7 @@
   }
 
   function cast(id) {
-    if (sending || id === mine) return;
+    if (sending || closed || id === mine) return;
     sending = true; var prev = mine; mine = id; paint();
     say(document.createTextNode("Sending your vote…"));
     V.publish("v|" + me + "|" + id).then(function () {
@@ -72,6 +82,13 @@
   }
 
   V.watch(function (state) {
+    if (state.locked) {
+      // results are frozen: show the vote that counted, and stop taking new ones
+      closed = true; sending = false; mine = state.latest[me] || null;
+      paint(); showStatus(); say(closedNote());
+      return;
+    }
+    if (closed) { closed = false; showStatus(); paint(); say(mine ? voted(mine) : null); }
     if (sending || Date.now() - sentAt < 8000) return; // the relay needs a moment to show a fresh vote
     var server = state.latest[me] || null;
     if (server !== mine) {
@@ -79,10 +96,7 @@
       if (!mine) say(document.createTextNode(""));
       else say(voted(mine));
     }
-  }, function (s) {
-    dot.className = "dot" + (s === "live" ? " live" : s === "offline" ? " off" : "");
-    status.textContent = s === "live" ? "Voting open" : s === "offline" ? "Offline" : "Reconnecting…";
-  });
+  }, function (s) { net = s; showStatus(); });
   paint();
 })();
 </script>

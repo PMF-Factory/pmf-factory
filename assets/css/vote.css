@@ -70,3 +70,19 @@ h1 mark{background:var(--lime);color:var(--ink);padding:0 .12em;border-radius:.1
   .bar .r{grid-area:r;font-size:18px}.bar .n{grid-area:n}.bar .v{grid-area:v}.bar .track{grid-area:t;height:16px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* lock + reveal */
+.btn.lime{background:var(--lime);border-color:var(--ink)}
+.btn.lime:hover{background:var(--ink);color:var(--lime)}
+.btn[disabled]{opacity:.5;cursor:progress}
+.btn[hidden],.join[hidden]{display:none}
+.dot.locked{background:var(--ink)}
+.bar{transition:transform .4s,background .4s}
+.bar.pending{background:transparent;border-style:dashed}
+.bar.pending>*{visibility:hidden}
+.bar.winner{animation:win .9s cubic-bezier(.2,.8,.2,1)}
+@keyframes win{0%{transform:scale(.94)}55%{transform:scale(1.04)}100%{transform:scale(1)}}
+.count{position:fixed;inset:0;background:var(--ink);display:none;align-items:center;justify-content:center;z-index:20}
+.count.open{display:flex}
+.count span{font-weight:800;font-size:min(48vw,60vh);line-height:1;color:var(--lime);font-variant-numeric:tabular-nums;letter-spacing:-.05em}
+.count span.tick{animation:tick 1s ease-out}
+@keyframes tick{0%{transform:scale(1.35);opacity:0}20%{transform:scale(1);opacity:1}85%{opacity:1}100%{transform:scale(.9);opacity:.15}}
