@@ -50,7 +50,8 @@
 (function () {
   var V = window.PMFVote;
   var COUNTDOWN = 5;     // seconds before the reveal starts
-  var STEP = 1800;       // ms between places
+  var STEP = 2000;       // ms showing places 4 and below before the podium
+  var PODIUM = 3500;     // ms each for third and second place
   var SUSPENSE = 3000;   // ms of "and the winner is…" before first place
 
   var bars = document.getElementById("bars"), total = document.getElementById("total");
@@ -90,7 +91,7 @@
     var rank = 0, prev = -1; groups = [];
     order.forEach(function (c, i) {
       var n = state.counts[c.id], r = rows[c.id], vis = phase === "live" || !!shown[c.id];
-      if (n !== prev) { rank = i + 1; prev = n; groups.push([]); }
+      if (n !== prev) { rank = i + 1; prev = n; groups.push([]); groups[groups.length - 1].rank = rank; }
       groups[groups.length - 1].push(c);
       r.querySelector(".r").textContent = rank;
       r.querySelector(".fill").style.width = vis && max ? (n / max) * 100 + "%" : "0";
@@ -127,7 +128,7 @@
     state = st; setLocked(!!st.locked); render(); paintControls();
   }, function (s) { net = s; paintControls(); });
 
-  /* Countdown, then show places from last to first, winner last. */
+  /* Countdown, then places 4+ together, then third, second and the winner one after the other. */
   function wait(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
   function reveal() {
     if (!locked || phase === "revealing" || !state) return;
@@ -144,12 +145,23 @@
     })(i);
     p.then(function () { count.classList.remove("open"); return wait(500); })
     .then(function () {
+      // places 4 and below appear together
+      var rest = groups.filter(function (g) { return g.rank > 3; });
+      if (!rest.length) return;
+      rest.forEach(function (g) { g.forEach(function (c) { shown[c.id] = true; }); });
+      render();
+      var last = rest[rest.length - 1];
+      rows[last[last.length - 1].id].scrollIntoView({ block: "nearest", behavior: "smooth" });
+      return wait(STEP);
+    }).then(function () {
+      // then third and second place, one after the other
       var q = Promise.resolve();
-      groups.slice(1).reverse().forEach(function (g) {
+      groups.filter(function (g) { return g.rank === 2 || g.rank === 3; }).reverse().forEach(function (g) {
         q = q.then(function () {
-          g.forEach(function (c) { shown[c.id] = true; }); render();
+          setTitle(g.rank === 3 ? "Third place: " : "Second place: ", g.map(function (c) { return c.name; }).join(" & "));
+          g.forEach(function (c) { shown[c.id] = true; rows[c.id].classList.add("winner"); }); render();
           rows[g[0].id].scrollIntoView({ block: "nearest", behavior: "smooth" });
-          return wait(STEP);
+          return wait(PODIUM);
         });
       });
       return q;
