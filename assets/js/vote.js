@@ -4,17 +4,18 @@
    A "reset" message clears everything that came before it. Messages expire after ~12 h. */
 (function () {
   "use strict";
-  var TOPIC = "pmf-vote-b0114bcd8f0efc53";
+  var TOPIC = "pmf-vote-cd90c43851d5b75d";
   var BASE = "https://ntfy.sh/" + TOPIC;
 
   var CASES = [
-    { id: "sbb", name: "SBB", time: "13:30" },
-    { id: "duolingo", name: "Duolingo", time: "13:50" },
-    { id: "vivino", name: "Vivino", time: "14:10" },
-    { id: "airbnb", name: "Airbnb", time: "14:30" },
-    { id: "revolut", name: "Revolut", time: "15:00" },
-    { id: "fiverr", name: "Fiverr", time: "15:20" },
-    { id: "uber", name: "Uber", time: "15:40" }
+    { id: "notion", name: "Notion", time: "13:30" },
+    { id: "gymshark", name: "Gymshark", time: "13:50" },
+    { id: "netflix", name: "Netflix", time: "14:10" },
+    { id: "duolingo", name: "Duolingo", time: "14:30" },
+    { id: "canva", name: "Canva", time: "15:00" },
+    { id: "whatsapp", name: "WhatsApp", time: "15:20" },
+    { id: "spotify", name: "Spotify", time: "15:40" },
+    { id: "twint", name: "TWINT", time: "16:00" }
   ];
   var VALID = {};
   CASES.forEach(function (c) { VALID[c.id] = c; });
